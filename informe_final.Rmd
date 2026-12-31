@@ -1,6 +1,6 @@
 ---
 title: "Transmisión de la Política Monetaria y Determinantes Macrofinancieros de la Tasa de Interés Bancario Corriente (TIBC) de Consumo y Ordinario en Colombia (2018–2025)"
-subtitle: "Proyecto Final de Econometría — Maestría en Gestión Financiera (Universidad EAN)"
+subtitle: "Análisis Estadístico de Información Financiera — Estudio Econométrico Aplicado"
 author: "reyfen"
 date: "`r paste(as.integer(format(Sys.Date(), '%d')), 'de', c('enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre')[as.integer(format(Sys.Date(), '%m'))], 'de', format(Sys.Date(), '%Y'))`"
 lang: es

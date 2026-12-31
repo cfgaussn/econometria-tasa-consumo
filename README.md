@@ -112,6 +112,6 @@ Rscript -e "rmarkdown::render('informe_final.Rmd', output_format = 'all')"
 
 ## Origen y licencia
 
-Proyecto desarrollado originalmente en el marco de la **Maestría en Gestión Financiera (Universidad EAN)** y adaptado como caso reproducible de portafolio para roles de Ciencia de Datos, Analítica Financiera y Econometría Aplicada.
+Proyecto desarrollado por iniciativa propia en el marco del análisis estadístico de información financiera, enfocado en modelado econométrico reproducible, ingeniería de datos vía API y validación automatizada.
 
 Distribuido bajo la [Licencia MIT](LICENSE).
