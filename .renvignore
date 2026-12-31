@@ -1,0 +1,9 @@
+docs/
+data/raw/
+CONTEXTO_LLM.md
+HANDOFF_LLM.md
+informe_final.html
+informe_final.pdf
+*.log
+*.aux
+*.tex

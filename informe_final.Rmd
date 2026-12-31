@@ -1,0 +1,1078 @@
+---
+title: "Transmisión de la Política Monetaria y Determinantes Macrofinancieros de la Tasa de Interés Bancario Corriente (TIBC) de Consumo y Ordinario en Colombia (2018–2025)"
+subtitle: "Proyecto Final de Econometría — Maestría en Gestión Financiera (Universidad EAN)"
+author: "reyfen"
+date: "`r paste(as.integer(format(Sys.Date(), '%d')), 'de', c('enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre')[as.integer(format(Sys.Date(), '%m'))], 'de', format(Sys.Date(), '%Y'))`"
+lang: es
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: false
+    theme: flatly
+    code_folding: hide
+    df_print: paged
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: false
+    latex_engine: pdflatex
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{array}
+  - \usepackage{float}
+  - \usepackage{graphicx}
+  - \usepackage{xurl}
+  - \usepackage{fvextra}
+  - \fvset{breaklines=true,breakanywhere=true}
+  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines=true,breakanywhere=true,fontsize=\footnotesize,commandchars=\\\{\}}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.width = 7.2,
+  fig.height = 4.6,
+  out.width = "100%",
+  fig.pos = "H"
+)
+
+# Paquetes estándar del curso (entorno ai-dev)
+library(readr)
+library(dplyr)
+library(tidyr)
+library(lubridate)
+library(ggplot2)
+library(GGally)
+library(corrplot)
+library(car)
+library(lmtest)
+library(sandwich)
+library(tseries)
+library(stargazer)
+library(knitr)
+
+theme_set(theme_minimal(base_size = 11))
+options(knitr.kable.NA = "—")
+
+fmt_p <- function(p) {
+  ifelse(p < 0.0001, formatC(p, format = "e", digits = 2), sprintf("%.4f", p))
+}
+
+# Helper KISS para tablas kable con control de ancho en PDF (sin paquetes extra)
+render_kable <- function(data, caption, digits = getOption("digits"),
+                         resize = TRUE, escape = TRUE) {
+  if (!knitr::is_latex_output()) {
+    return(knitr::kable(data, digits = digits, caption = caption))
+  }
+  tab <- knitr::kable(
+    data,
+    format = "latex",
+    booktabs = TRUE,
+    digits = digits,
+    escape = escape,
+    linesep = ""
+  )
+  cuerpo <- if (resize) {
+    paste0("\\resizebox{\\textwidth}{!}{%\n", tab, "\n}")
+  } else {
+    paste0("{\\small\n", tab, "\n}")
+  }
+  knitr::asis_output(paste0(
+    "\n\\begin{table}[H]\n\\centering\n\\caption{", caption, "}\n",
+    cuerpo,
+    "\n\\end{table}\n"
+  ))
+}
+
+# Helper KISS para escalar stargazer al ancho de texto en PDF
+render_stargazer <- function(..., title, se, column.labels, dep.var.labels, notes) {
+  if (knitr::is_latex_output()) {
+    sg_lines <- capture.output(
+      stargazer(
+        ...,
+        type = "latex",
+        float = FALSE,
+        se = se,
+        header = FALSE,
+        column.labels = column.labels,
+        dep.var.labels = dep.var.labels,
+        omit.stat = c("ser", "f"),
+        digits = 3,
+        font.size = "scriptsize",
+        column.sep.width = "1pt",
+        notes = notes,
+        notes.append = TRUE
+      )
+    )
+    cat(
+      "\n\\begin{table}[H]\n\\centering\n\\caption{", title, "}\n",
+      "\\resizebox{\\textwidth}{!}{%\n",
+      paste(sg_lines, collapse = "\n"),
+      "\n}\n\\end{table}\n",
+      sep = ""
+    )
+  } else {
+    stargazer(
+      ...,
+      type = "html",
+      se = se,
+      header = FALSE,
+      title = title,
+      column.labels = column.labels,
+      dep.var.labels = dep.var.labels,
+      omit.stat = c("ser", "f"),
+      digits = 3,
+      notes = notes,
+      notes.append = TRUE
+    )
+  }
+}
+```
+
+---
+
+# 1. Título
+
+**Transmisión de la Política Monetaria y Determinantes Macrofinancieros de la Tasa de Interés Bancario Corriente (TIBC) de Consumo y Ordinario en Colombia (`2018-01` a `2025-04`)**
+
+---
+
+# 2. Pregunta de investigación
+
+> **¿Cuál es la magnitud, el rezago efectivo (1 frente a 2 meses) y la significancia estadística del traspaso (*pass-through*) de la tasa de interés interbancaria —como proxy operativa de la política monetaria— sobre la Tasa de Interés Bancario Corriente (TIBC) de crédito de consumo y ordinario en Colombia entre enero de 2018 y abril de 2025, una vez se controla por el tipo de cambio (`ln(TRM)`), la inflación anual (`IPC`), la tasa de desempleo y el costo de fondeo a 90 días, tanto en niveles como en primeras diferencias?**
+
+Esta pregunta se desagrega en dos contrastes econométricos verificables bajo inferencia robusta a heterocedasticidad y autocorrelación (HAC):
+
+1. **Existencia de traspaso positivo:** $H_0: \beta_1 \le 0$ frente a $H_a: \beta_1 > 0$.
+2. **Completitud del traspaso (1 a 1):** $H_0: \beta_1 = 1$ frente a $H_a: \beta_1 \ne 1$, evaluando si un incremento de 1 punto porcentual (p.p.) en la tasa interbancaria se traslada completamente o de forma parcial a la tasa activa de consumo certificada.
+
+---
+
+# 3. Revisión de literatura
+
+El análisis de los determinantes de las tasas activas de crédito en Colombia se inscribe en la literatura sobre el **mecanismo de transmisión de la política monetaria**, la formación de márgenes bancarios y la regulación financiera de techos de interés:
+
+- **Canal de tasas de interés y traspaso (*pass-through*) incompleto:** La teoría monetaria postula que los cambios en la tasa de política del banco central se transmiten primero a las tasas del mercado monetario interbancario y, posteriormente, a las tasas de captación y colocación del sistema financiero (Banco de la República de Colombia, 2024). En economías emergentes y en Colombia, la evidencia empírica muestra que este traspaso suele ser **positivo pero incompleto en el corto plazo** ($0 < \beta_1 < 1$), debido a costos de ajuste en el portafolio bancario, rigideces contractuales, competencia imperfecta, asimetrías de información en el crédito de consumo y el rezago propio del cómputo regulatorio de tasas de mercado.
+- **Ecuación de Fisher e inflación anual (`IPC`):** De acuerdo con la relación de Fisher ($i_t \approx r_t + \pi_t^e$), las entidades financieras incorporan la inflación observada y esperada dentro de la tasa nominal de colocación para preservar el rendimiento real del capital prestado. En ciclos inflacionarios pronunciados —como el episodio 2021–2023 en Colombia—, la variación de la inflación anual presiona tanto las expectativas de pérdida de poder adquisitivo como el costo marginal de fondeo.
+- **Costo de fondeo bancario y riesgo de colinealidad en el mercado monetario:** Las tasas de captación o interbancarias a 90 días (`tasa_90d`) capturan el costo de fondeo a corto plazo de los intermediarios financieros. Sin embargo, dado que la tasa interbancaria overnight y la tasa a 90 días responden de manera casi sincronizada a las decisiones de la Junta Directiva del Banco de la República, incluirlas simultáneamente en un modelo en niveles introduce **multicolinealidad severa** (Gujarati y Porter, 2010; Wooldridge, 2015), inflando las varianzas estimadas e incluso invirtiendo los signos esperados de los coeficientes individuales.
+- **Controles macrofinancieros (tipo de cambio y mercado laboral):** En una economía pequeña y abierta como Colombia, las depreciaciones de la Tasa Representativa del Mercado (`TRM`) pueden reflejar primas de riesgo soberano, presiones inflacionarias importadas (*pass-through* cambiario) y condiciones financieras externas más restrictivas. Por su parte, la tasa de desempleo aproxima el ciclo económico real y el riesgo crediticio de los hogares; un deterioro laboral puede elevar la prima por riesgo de impago en créditos de consumo o, alternativamente, coincidir con fases recesivas de menor demanda de crédito y políticas monetarias contracíclicas.
+- **Marco regulatorio de la TIBC en Colombia:** La Superintendencia Financiera de Colombia (SFC, 2025) certifica la Tasa de Interés Bancario Corriente para la modalidad de **Consumo y Ordinario**, la cual define el referente legal del costo del crédito de consumo y el límite de usura ($1{,}5 \times \text{TIBC}$). Un hecho institucional decisivo verificado en los datos oficiales es que la SFC certificaba esta tasa de manera **trimestral hasta 2016** y realizó la transición a certificación **mensual a partir de septiembre de 2017**. Utilizar observaciones previas a 2018 en un modelo mensual introduciría artificialmente escalones de tres meses idénticos y autocorrelación espuria; por ello, el estudio delimita la ventana mensual nativa y continua **`2018-01` a `2025-04`** ($n = 88$ meses).
+
+**Evidencia empírica en Colombia sobre transmisión de tasas de interés:** La literatura aplicada del Banco de la República documenta de manera consistente el funcionamiento del canal de tasas y del canal del crédito en la banca colombiana (Amaya, 2005; Huertas et al., 2005). En particular, Amaya (2005) analiza la fijación de tasas de interés en la banca comercial colombiana durante el periodo 1996–2004 y examina cómo las decisiones de política monetaria se reflejan en las tasas bancarias, mientras que Huertas et al. (2005) profundizan en el canal del crédito y la transmisión de tasas de interés en el país. Desde un enfoque microeconómico bancario y de equilibrio en los mercados de crédito y depósitos, Betancourt et al. (2006) demuestran que el traspaso de corto plazo es incompleto, que las tasas de mercado reaccionan con rezago y que resulta indispensable controlar por otras variables macroeconómicas al estimar empíricamente el *pass-through*.
+
+En evidencia reciente para Colombia, Cárdenas-Cárdenas et al. (2025) muestran que las expectativas sobre la tasa de política monetaria cumplen un papel determinante en la transmisión hacia las tasas de certificados de depósito a término (CDT) y de crédito; además, confirman que el proceso no es inmediato ni uniforme entre productos financieros —impactando primero las tasas pasivas y posteriormente las activas— y exhibe asimetría entre ciclos de alzas y recortes. Estos hallazgos respaldan directamente el diseño econométrico de este estudio: modelar la TIBC de consumo y ordinario incorporando rezagos de la tasa interbancaria (1 frente a 2 meses) y controles macrofinancieros clave (`ln(TRM)`, inflación anual y desempleo) bajo inferencia robusta.
+
+---
+
+# 4. Descripción de las variables utilizadas en el modelo y fuente de datos
+
+## 4.1 Operacionalización y fuentes 100% vía API
+
+Todas las series se obtuvieron de forma completamente reproducible sin insumos manuales mediante el script `01_etl.R`, consultando las APIs públicas de **Datos Abiertos Colombia (`datos.gov.co`)** (SFC, 2025) y **FRED** (Federal Reserve Bank of St. Louis y Organización para la Cooperación y el Desarrollo Económicos [FRED y OCDE], 2025):
+
+```{r tabla-variables, echo=FALSE}
+if (knitr::is_latex_output()) {
+  tabla_vars_tex <- tibble::tribble(
+    ~Variable, ~Símbolo, ~Rol, ~`Definición y medición`, ~Unidad, ~`Fuente API exacta`,
+    "TIBC Consumo y Ordinario", "$\\text{TIBC}_t$", "Dependiente ($Y$)",
+    "Tasa de Interés Bancario Corriente certificada mensualmente para la modalidad CONSUMO Y ORDINARIO.",
+    "\\% E.A.", "Superfinanciera / datos.gov.co (\\texttt{pare-7x5i})",
+
+    "Tasa interbancaria (rezagos 1 y 2)", "$i_{t-1},\\; i_{t-2}$", "Explicativa principal ($X_1$)",
+    "Tasa inmediata interbancaria mensual de Colombia (proxy de tasa de política monetaria), rezagada 1 y 2 meses.",
+    "\\% anual", "OCDE / FRED (\\texttt{COLIRSTCI01STM})",
+
+    "Logaritmo de la TRM", "$\\ln(\\text{TRM}_t)$", "Control ($X_2$)",
+    "Logaritmo natural del promedio mensual de la Tasa de Cambio Representativa del Mercado.",
+    "Log(COP/USD)", "Superfinanciera / datos.gov.co (\\texttt{32sa-8pi3})",
+
+    "Inflación anual IPC", "$\\pi_t$", "Control ($X_3$)",
+    "Variación porcentual anual (año corrido 12 meses) del Índice de Precios al Consumidor de Colombia.",
+    "\\% anual", "OCDE / FRED (\\texttt{COLCPALTT01GYM})",
+
+    "Tasa interbancaria 90 días (rezago 1)", "$i^{90d}_{t-1}$", "Control fondeo ($X_4$)",
+    "Tasa del mercado monetario a 3 meses (90 días), rezagada 1 mes; evaluada en contraste de colinealidad A vs. B.",
+    "\\% anual", "OCDE / FRED (\\texttt{COLIR3TIB01STM})",
+
+    "Tasa de desempleo", "$u_t$", "Control ($X_5$)",
+    "Tasa de desempleo mensual nacional ajustada estacionalmente.",
+    "\\% PEA", "OCDE / FRED (\\texttt{COLLRHUTTTTSTSAM})"
+  )
+
+  tab_tex <- knitr::kable(
+    tabla_vars_tex,
+    format = "latex",
+    booktabs = TRUE,
+    escape = FALSE,
+    linesep = "\\addlinespace[4pt]",
+    align = c("l", "c", "l", "l", "l", "l")
+  )
+  # Ajustar columnas de texto largo a párrafos con ajuste automático de línea
+  tab_tex <- sub(
+    "\\{lcllll\\}",
+    "{>{\\\\raggedright\\\\arraybackslash}p{2.3cm}c>{\\\\raggedright\\\\arraybackslash}p{2.0cm}>{\\\\raggedright\\\\arraybackslash}p{5.1cm}l>{\\\\raggedright\\\\arraybackslash}p{3.0cm}}",
+    tab_tex
+  )
+  knitr::asis_output(paste0(
+    "\n\\begin{table}[H]\n\\centering\n\\caption{Operacionalización de variables y fuentes oficiales (100\\% vía API).}\n",
+    "\\resizebox{\\textwidth}{!}{%\n{\\footnotesize\n", tab_tex, "\n}\n}\n\\end{table}\n"
+  ))
+} else {
+  tabla_vars <- tibble::tribble(
+    ~Variable, ~Símbolo, ~Rol, ~`Definición y medición`, ~Unidad, ~`Fuente API exacta`,
+    "TIBC Consumo y Ordinario", "$\\text{TIBC}_t$", "Dependiente ($Y$)",
+    "Tasa de Interés Bancario Corriente certificada mensualmente para la modalidad CONSUMO Y ORDINARIO.",
+    "% E.A.", "Superfinanciera / datos.gov.co (`pare-7x5i`)",
+
+    "Tasa interbancaria (rezagos 1 y 2)", "$i_{t-1},\\; i_{t-2}$", "Explicativa principal ($X_1$)",
+    "Tasa inmediata interbancaria mensual de Colombia (proxy de tasa de política monetaria), rezagada 1 y 2 meses.",
+    "% anual", "OCDE / FRED (`COLIRSTCI01STM`)",
+
+    "Logaritmo de la TRM", "$\\ln(\\text{TRM}_t)$", "Control ($X_2$)",
+    "Logaritmo natural del promedio mensual de la Tasa de Cambio Representativa del Mercado.",
+    "Log(COP/USD)", "Superfinanciera / datos.gov.co (`32sa-8pi3`)",
+
+    "Inflación anual IPC", "$\\pi_t$", "Control ($X_3$)",
+    "Variación porcentual anual (año corrido 12 meses) del Índice de Precios al Consumidor de Colombia.",
+    "% anual", "OCDE / FRED (`COLCPALTT01GYM`)",
+
+    "Tasa interbancaria 90 días (rezago 1)", "$i^{90d}_{t-1}$", "Control fondeo ($X_4$)",
+    "Tasa del mercado monetario a 3 meses (90 días), rezagada 1 mes; evaluada en contraste de colinealidad A vs. B.",
+    "% anual", "OCDE / FRED (`COLIR3TIB01STM`)",
+
+    "Tasa de desempleo", "$u_t$", "Control ($X_5$)",
+    "Tasa de desempleo mensual nacional ajustada estacionalmente.",
+    "% PEA", "OCDE / FRED (`COLLRHUTTTTSTSAM`)"
+  )
+  kable(tabla_vars, caption = "Operacionalización de variables y fuentes oficiales (100% vía API).")
+}
+```
+
+### Justificación de la ventana temporal y construcción de rezagos (`01_etl.R`)
+
+```{r carga-datos}
+# Carga única y validación fail-closed de la base procesada
+base_path <- "data/processed/base_final.csv"
+stopifnot(file.exists(base_path))
+
+df <- read_csv(base_path, show_col_types = FALSE) %>%
+  mutate(fecha = as.Date(fecha)) %>%
+  arrange(fecha)
+
+fechas_esperadas <- seq(
+  as.Date("2018-01-01"), as.Date("2025-04-01"), by = "month"
+)
+stopifnot(
+  nrow(df) == 88L,
+  all(!is.na(df)),
+  identical(df$fecha, fechas_esperadas)
+)
+
+# Base en primeras diferencias (n = 87)
+df_diff <- df %>%
+  mutate(
+    d_tibc = tibc - dplyr::lag(tibc, 1),
+    d_tasa_interbancaria_lag1 =
+      tasa_interbancaria_lag1 - dplyr::lag(tasa_interbancaria_lag1, 1),
+    d_tasa_interbancaria_lag2 =
+      tasa_interbancaria_lag2 - dplyr::lag(tasa_interbancaria_lag2, 1),
+    d_ln_trm = ln_trm - dplyr::lag(ln_trm, 1),
+    d_ipc_anual = ipc_anual - dplyr::lag(ipc_anual, 1),
+    d_tasa_90d_lag1 = tasa_90d_lag1 - dplyr::lag(tasa_90d_lag1, 1),
+    d_desempleo = desempleo - dplyr::lag(desempleo, 1)
+  ) %>%
+  filter(!is.na(d_tibc))
+
+stopifnot(nrow(df_diff) == 87L, all(!is.na(df_diff)))
+```
+
+- **Piso temporal (`2018-01`):** A partir de septiembre de 2017 la SFC transitó del esquema trimestral al esquema mensual para la modalidad `CONSUMO Y ORDINARIO` (con un traslape puntual en septiembre de 2017 entre la Resolución 907 y la Resolución 1155). Iniciar en enero de 2018 garantiza exactamente 12 certificaciones mensuales consecutivas por año sin escalonamiento artificial.
+- **Techo temporal (`2025-04`):** Corresponde a la última observación mensual disponible en FRED para la serie de inflación anual `COLCPALTT01GYM`, asegurando una muestra balanceada de **`r nrow(df)` meses consecutivos** (`2018-01-01` a `2025-04-01`) con **`r sum(is.na(df))` valores faltantes**.
+- **Construcción sin pérdida de muestra:** En `01_etl.R` las variables explicativas se ensamblaron desde `2014-01` y los rezagos (`tasa_interbancaria_lag1`, `tasa_interbancaria_lag2`, `tasa_90d_lag1`) se calcularon **antes** de filtrar a `2018-01`, preservando intactas las 88 observaciones mensuales en niveles y las 87 observaciones en primeras diferencias.
+
+## 4.2 Análisis exploratorio de datos (EDA)
+
+### Estadísticos descriptivos
+
+```{r descriptivos}
+vars_eda <- c(
+  "tibc", "tasa_interbancaria", "tasa_interbancaria_lag1",
+  "tasa_interbancaria_lag2", "trm", "ln_trm",
+  "ipc_anual", "tasa_90d_lag1", "desempleo"
+)
+
+desc_tbl <- tibble(
+  Variable = vars_eda,
+  Min      = sapply(df[vars_eda], min),
+  Q1       = sapply(df[vars_eda], quantile, probs = 0.25),
+  Mediana  = sapply(df[vars_eda], median),
+  Media    = sapply(df[vars_eda], mean),
+  Q3       = sapply(df[vars_eda], quantile, probs = 0.75),
+  Max      = sapply(df[vars_eda], max),
+  DE       = sapply(df[vars_eda], sd)
+)
+
+render_kable(
+  desc_tbl,
+  digits = 3,
+  caption = paste(
+    "Estadísticos descriptivos de las variables en niveles",
+    "(2018-01 a 2025-04, n = 88)."
+  ),
+  resize = TRUE
+)
+```
+
+Durante el periodo analizado, la TIBC de consumo y ordinario promedió **`r round(mean(df$tibc), 2)`% E.A.** (desviación estándar de `r round(sd(df$tibc), 2)` p.p.), oscilando entre un mínimo de **`r round(min(df$tibc), 2)`%** y un pico máximo de **`r round(max(df$tibc), 2)`%** en el punto álgido del ciclo contractivo de 2023. La tasa interbancaria recorrió desde **`r round(min(df$tasa_interbancaria), 2)`%** (estímulo monetario pandémico) hasta **`r round(max(df$tasa_interbancaria), 2)`%**, mientras que la inflación anual se ubicó entre **`r round(min(df$ipc_anual), 2)`%** y **`r round(max(df$ipc_anual), 2)`%**, y el desempleo alcanzó un máximo de **`r round(max(df$desempleo), 2)`%** durante el choque de 2020.
+
+### Evolución temporal de las series clave (2018–2025)
+
+```{r grafico-series, fig.cap="Evolución mensual de la TIBC de consumo y ordinario, la tasa interbancaria y la inflación anual IPC en Colombia (2018-01 a 2025-04)."}
+df_long <- df %>%
+  select(fecha, tibc, tasa_interbancaria, ipc_anual) %>%
+  pivot_longer(-fecha, names_to = "serie", values_to = "valor") %>%
+  mutate(serie = dplyr::case_when(
+    serie == "tibc"               ~ "TIBC Consumo y Ordinario (% E.A.)",
+    serie == "tasa_interbancaria" ~ "Tasa Interbancaria (% anual)",
+    serie == "ipc_anual"          ~ "Inflación Anual IPC (%)",
+    TRUE                          ~ serie
+  ))
+
+ggplot(df_long, aes(x = fecha, y = valor, color = serie)) +
+  geom_line(linewidth = 1) +
+  scale_color_manual(values = c("#1b4f72", "#c0392b", "#1e8449")) +
+  guides(color = guide_legend(nrow = 2, byrow = TRUE)) +
+  labs(
+    title = "Dinámica temporal: TIBC, tasa interbancaria e inflación (2018-2025)",
+    x = "Fecha",
+    y = "Porcentaje (%)",
+    color = "Serie"
+  ) +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 9),
+    plot.title = element_text(size = 11, face = "bold")
+  )
+```
+
+El gráfico evidencia un co-movimiento pronunciado entre las tres series: tras la fase expansiva de 2020–2021, el repunte inflacionario y el endurecimiento monetario de 2022–2023 impulsaron a la TIBC por encima del 30% E.A., seguido de una desaceleración conjunta hacia 2024–2025.
+
+### Matriz de dispersión (`ggpairs`) y mapa de correlaciones (`corrplot`)
+
+```{r correlaciones-eda, fig.height=6.5, fig.cap="Matriz de dispersión, densidades y correlaciones (GGally::ggpairs) entre la TIBC y las variables explicativas."}
+vars_corr <- c(
+  "tibc", "tasa_interbancaria_lag2", "ln_trm",
+  "ipc_anual", "tasa_90d_lag1", "desempleo"
+)
+df_corr <- df %>%
+  select(all_of(vars_corr)) %>%
+  rename(
+    TIBC = tibc,
+    Interb_L2 = tasa_interbancaria_lag2,
+    ln_TRM = ln_trm,
+    IPC = ipc_anual,
+    Tasa90d_L1 = tasa_90d_lag1,
+    Desemp = desempleo
+  )
+
+ggpairs(
+  df_corr,
+  upper = list(continuous = wrap("cor", size = 3.5)),
+  lower = list(
+    continuous = wrap("points", alpha = 0.55, size = 1.2, color = "#2c3e50")
+  ),
+  diag = list(
+    continuous = wrap("densityDiag", fill = "#3498db", alpha = 0.4)
+  )
+) +
+  theme_minimal(base_size = 9)
+```
+
+```{r corrplot-explicativas, fig.height=4.8, fig.cap="Mapa de calor de correlaciones entre variables explicativas (corrplot)."}
+mat_exp <- cor(df_corr[, -1])
+corrplot(
+  mat_exp,
+  method = "color",
+  type = "upper",
+  addCoef.col = "black",
+  tl.col = "black",
+  tl.srt = 35,
+  number.cex = 0.85,
+  diag = FALSE,
+  title = "Correlación entre variables explicativas (niveles)",
+  mar = c(0, 0, 2, 0)
+)
+```
+
+```{r tabla-correlaciones}
+vars_exp <- c(
+  "tasa_interbancaria_lag2", "ln_trm", "ipc_anual",
+  "tasa_90d_lag1", "desempleo"
+)
+r_y <- cor(df[, vars_exp], df$tibc)[, 1]
+
+clasificar_r <- function(r) {
+  a <- abs(r)
+  case_when(
+    a < 0.20 ~ "Muy baja",
+    a < 0.40 ~ "Baja",
+    a < 0.60 ~ "Moderada",
+    a < 0.80 ~ "Alta",
+    TRUE     ~ "Muy alta"
+  )
+}
+
+corr_resumen <- tibble(
+  Explicativa = names(r_y),
+  `Correlación con TIBC (r)` = round(r_y, 4),
+  `Magnitud cualitativa` = clasificar_r(r_y)
+)
+
+render_kable(
+  corr_resumen,
+  caption = paste(
+    "Correlación lineal de cada explicativa con la TIBC",
+    "(escala cualitativa del curso)."
+  ),
+  resize = FALSE
+)
+```
+
+Aplicando la escala cualitativa del curso ($|r| < 0.20$ muy baja; $0.20\text{–}0.39$ baja; $0.40\text{–}0.59$ moderada; $0.60\text{–}0.79$ alta; $\ge 0.80$ muy alta):
+
+- Con la variable dependiente `tibc`, la inflación anual ($r =$ `r round(r_y["ipc_anual"], 4)`) y `tasa_90d_lag1` ($r =$ `r round(r_y["tasa_90d_lag1"], 4)`) muestran correlación positiva **muy alta**; `tasa_interbancaria_lag2` ($r =$ `r round(r_y["tasa_interbancaria_lag2"], 4)`) exhibe correlación positiva **alta**; `ln_trm` ($r =$ `r round(r_y["ln_trm"], 4)`) una asociación positiva **moderada**; y `desempleo` ($r =$ `r round(r_y["desempleo"], 4)`) una asociación negativa **baja**.
+- Entre explicativas destaca una alerta crítica: la correlación entre `tasa_interbancaria_lag2` y `tasa_90d_lag1` es **`r round(cor(df$tasa_interbancaria_lag2, df$tasa_90d_lag1), 4)` (muy alta)**, y entre `tasa_90d_lag1` e `ipc_anual` es **`r round(cor(df$tasa_90d_lag1, df$ipc_anual), 4)` (muy alta)**, anticipando un problema severo de multicolinealidad si se incluyen ambas tasas simultáneamente en niveles.
+
+---
+
+# 5. Descripción y estimación del modelo econométrico
+
+## 5.1 Formulación matemática
+
+Para responder la pregunta de investigación de forma progresiva y rigurosa —siguiendo la implementación econométrica y de diagnóstico estadístico en R (Botella-Rocamora et al., 2018; Gil Pascual, 2020)—, se estiman tres bloques de especificaciones:
+
+1. **Modelo en niveles — Especificación A (con fondeo 90d) vs. Especificación B (Lin-Log parsimoniosa):**
+
+$$\text{(A)}\quad \text{TIBC}_t = \beta_0 + \beta_1\, i_{t-2} + \beta_2\, \ln(\text{TRM}_t) + \beta_3\, \pi_t + \beta_4\, i^{90d}_{t-1} + \beta_5\, u_t + \varepsilon_t$$
+
+$$\text{(B, Lin-Log)}\quad \text{TIBC}_t = \beta_0 + \beta_1\, i_{t-2} + \beta_2\, \ln(\text{TRM}_t) + \beta_3\, \pi_t + \beta_4\, u_t + \varepsilon_t$$
+
+En la forma funcional **Lin-Log** para el tipo de cambio, una variación relativa del $1\%$ en la $\text{TRM}$ se asocia con un cambio absoluto de $\beta_2 / 100$ puntos porcentuales en la $\text{TIBC}$, manteniendo constantes los demás regresores.
+
+2. **Formas funcionales alternativas sobre la Especificación B y tendencias Log-Lin:**
+   - **Lineal:** reemplaza $\ln(\text{TRM}_t)$ por $\text{TRM}_t$ en pesos por dólar.
+   - **Log-Log (elasticidades constantes):** $\ln(\text{TIBC}_t) = \gamma_0 + \gamma_1 \ln(i_{t-2}) + \gamma_2 \ln(\text{TRM}_t) + \gamma_3 \ln(\pi_t) + \gamma_4 \ln(u_t) + \nu_t$.
+   - **Modelos auxiliares Log-Lin de tendencia temporal:** $\ln(Y_t) = \alpha_0 + \alpha_1 t + e_t$ para $\text{TIBC}$ y $\text{TRM}$, donde $\alpha_1 \times 100$ es la tasa de crecimiento instantánea mensual y $(e^{\alpha_1} - 1) \times 100$ la tasa compuesta mensual.
+
+3. **Modelos en primeras diferencias ($n = 87$, para tratar la no estacionariedad):**
+
+$$\text{(D-Lag2)}\quad \Delta \text{TIBC}_t = \delta_0 + \delta_1\, \Delta i_{t-2} + \delta_2\, \Delta \ln(\text{TRM}_t) + \delta_3\, \Delta \pi_t + \delta_4\, \Delta u_t + \eta_t$$
+
+$$\text{(D-Lag1)}\quad \Delta \text{TIBC}_t = \delta_0 + \delta_1\, \Delta i_{t-1} + \delta_2\, \Delta \ln(\text{TRM}_t) + \delta_3\, \Delta \pi_t + \delta_4\, \Delta u_t + \eta_t$$
+
+$$\text{(D-Lag1 Origen)}\quad \Delta \text{TIBC}_t = \delta_1\, \Delta i_{t-1} + \delta_2\, \Delta \ln(\text{TRM}_t) + \delta_3\, \Delta \pi_t + \delta_4\, \Delta u_t + \eta_t$$
+
+```{r estimacion-modelos}
+# Estimación en niveles, formas funcionales y tendencias Log-Lin (n = 88)
+mod_A <- lm(
+  tibc ~ tasa_interbancaria_lag2 + ln_trm + ipc_anual +
+    tasa_90d_lag1 + desempleo,
+  data = df
+)
+mod_B_lin <- lm(
+  tibc ~ tasa_interbancaria_lag2 + trm + ipc_anual + desempleo,
+  data = df
+)
+mod_B <- lm(
+  tibc ~ tasa_interbancaria_lag2 + ln_trm + ipc_anual + desempleo,
+  data = df
+)
+mod_B_loglog <- lm(
+  ln_tibc ~ ln_tasa_interbancaria_lag2 + ln_trm +
+    ln_ipc_anual + ln_desempleo,
+  data = df
+)
+mod_tend_tibc <- lm(ln_tibc ~ t, data = df)
+mod_tend_trm  <- lm(ln_trm  ~ t, data = df)
+
+# Modelos en primeras diferencias y regresión a través del origen (n = 87)
+mod_D_lag2 <- lm(
+  d_tibc ~ d_tasa_interbancaria_lag2 + d_ln_trm +
+    d_ipc_anual + d_desempleo,
+  data = df_diff
+)
+mod_D_lag1 <- lm(
+  d_tibc ~ d_tasa_interbancaria_lag1 + d_ln_trm +
+    d_ipc_anual + d_desempleo,
+  data = df_diff
+)
+mod_D_lag1_0 <- lm(
+  d_tibc ~ 0 + d_tasa_interbancaria_lag1 + d_ln_trm +
+    d_ipc_anual + d_desempleo,
+  data = df_diff
+)
+mod_D_lag2_0 <- lm(
+  d_tibc ~ 0 + d_tasa_interbancaria_lag2 + d_ln_trm +
+    d_ipc_anual + d_desempleo,
+  data = df_diff
+)
+
+# Matrices de varianza-covarianza robustas (HC3 y HAC Newey-West)
+vc_B_hc3      <- vcovHC(mod_B, type = "HC3")
+vc_A_hac      <- NeweyWest(mod_A,        lag = 2, prewhite = FALSE)
+vc_B_hac      <- NeweyWest(mod_B,        lag = 2, prewhite = FALSE)
+vc_B_hac_auto <- NeweyWest(mod_B,                 prewhite = FALSE)
+vc_Blog_hac   <- NeweyWest(mod_B_loglog, lag = 2, prewhite = FALSE)
+vc_D2_hac     <- NeweyWest(mod_D_lag2,   lag = 2, prewhite = FALSE)
+vc_D1_hac     <- NeweyWest(mod_D_lag1,   lag = 2, prewhite = FALSE)
+vc_D1_0_hac   <- NeweyWest(mod_D_lag1_0, lag = 2, prewhite = FALSE)
+```
+
+```{r diagnosticos-auxiliares, include=FALSE}
+# Cálculos auxiliares precomputados para texto inline
+prueba_beta1 <- function(modelo, vcov_mat, nombre_var) {
+  b1  <- unname(coef(modelo)[nombre_var])
+  se1 <- sqrt(vcov_mat[nombre_var, nombre_var])
+  gl  <- df.residual(modelo)
+  t0  <- b1 / se1
+  p0  <- pt(t0, df = gl, lower.tail = FALSE)
+  t1  <- (b1 - 1) / se1
+  p1  <- 2 * pt(abs(t1), df = gl, lower.tail = FALSE)
+  ic  <- coefci(modelo, vcov. = vcov_mat)[nombre_var, ]
+  list(
+    b1 = b1, se1 = se1, gl = gl,
+    t0 = t0, p0 = p0, t1 = t1, p1 = p1,
+    ic_inf = ic[1], ic_sup = ic[2]
+  )
+}
+
+h_B    <- prueba_beta1(mod_B,        vc_B_hac,    "tasa_interbancaria_lag2")
+h_D1   <- prueba_beta1(mod_D_lag1,   vc_D1_hac,   "d_tasa_interbancaria_lag1")
+h_D1_0 <- prueba_beta1(mod_D_lag1_0, vc_D1_0_hac, "d_tasa_interbancaria_lag1")
+
+vif_A  <- vif(mod_A)
+vif_B  <- vif(mod_B)
+vif_D1 <- vif(mod_D_lag1)
+
+sh_B   <- shapiro.test(residuals(mod_B))
+jb_B   <- jarque.bera.test(residuals(mod_B))
+bp_B   <- bptest(mod_B)
+dw_B   <- dwtest(mod_B)
+bg_B   <- bgtest(mod_B, order = 2)
+
+sh_D1  <- shapiro.test(residuals(mod_D_lag1))
+jb_D1  <- jarque.bera.test(residuals(mod_D_lag1))
+bp_D1  <- bptest(mod_D_lag1)
+dw_D1  <- dwtest(mod_D_lag1)
+bg_D1  <- bgtest(mod_D_lag1, order = 2)
+
+sh_D10 <- shapiro.test(residuals(mod_D_lag1_0))
+jb_D10 <- jarque.bera.test(residuals(mod_D_lag1_0))
+bp_D10 <- bptest(mod_D_lag1_0)
+dw_D10 <- dwtest(mod_D_lag1_0)
+bg_D10 <- bgtest(mod_D_lag1_0, order = 2)
+
+adf_resid_B <- suppressWarnings(adf.test(residuals(mod_B)))
+ct_D1_hac   <- coeftest(mod_D_lag1, vcov. = vc_D1_hac)
+ct_D10_hac  <- coeftest(mod_D_lag1_0, vcov. = vc_D1_0_hac)
+ct_B_hac    <- coeftest(mod_B, vcov. = vc_B_hac)
+```
+
+## 5.2 Comparación de ajuste, formas funcionales, ANOVA y selección paso a paso (`step`)
+
+```{r comparacion-modelos}
+extraer_metricas <- function(m, nombre, tiene_vif = TRUE) {
+  s <- summary(m)
+  tibble(
+    Modelo   = nombre,
+    n        = nobs(m),
+    R2       = s$r.squared,
+    `R2 aj.` = s$adj.r.squared,
+    Sigma    = s$sigma,
+    AIC      = AIC(m),
+    BIC      = BIC(m),
+    `Máx. VIF` = if (tiene_vif) max(vif(m)) else NA_real_
+  )
+}
+
+comp_tbl <- bind_rows(
+  extraer_metricas(mod_A,        "Niveles: Lin-Log A (con tasa_90d_lag1)"),
+  extraer_metricas(mod_B_lin,    "Niveles: Lineal B (TRM en niveles)"),
+  extraer_metricas(mod_B,        "Niveles: Lin-Log B (ln_TRM, elegida)"),
+  extraer_metricas(mod_B_loglog, "Niveles: Log-Log B (elasticidades)"),
+  extraer_metricas(mod_D_lag2,   "Diferencias: D-Lag2 (con intercepto)"),
+  extraer_metricas(mod_D_lag1,   "Diferencias: D-Lag1 (con intercepto)"),
+  extraer_metricas(
+    mod_D_lag1_0, "Diferencias: D-Lag1 Origen (0 + ...)",
+    tiene_vif = FALSE
+  )
+)
+
+render_kable(
+  comp_tbl,
+  digits = 4,
+  caption = paste(
+    "Comparación de ajuste, criterios de información (AIC/BIC)",
+    "y colinealidad máxima entre especificaciones."
+  ),
+  resize = TRUE
+)
+```
+
+*(Nota: Los AIC/BIC de Log-Log y de primeras diferencias no son directamente comparables con los modelos en niveles porque la variable dependiente está en distinta escala o diferenciada; sí son estrictamente comparables Lineal B vs. Lin-Log B, y entre sí los modelos en diferencias).*
+
+- Entre las especificaciones en niveles con `tibc` como dependiente y sin colinealidad severa, **Lin-Log B (`ln_trm`) supera claramente a Lineal B (`trm`)**: eleva el $R^2$ ajustado de `r round(summary(mod_B_lin)$adj.r.squared, 4)` a **`r round(summary(mod_B)$adj.r.squared, 4)`**, reduce el error estándar residual de `r round(summary(mod_B_lin)$sigma, 4)` a `r round(summary(mod_B)$sigma, 4)`, y baja el AIC en **`r round(AIC(mod_B_lin) - AIC(mod_B), 2)` puntos** (`r round(AIC(mod_B), 2)` frente a `r round(AIC(mod_B_lin), 2)`). Además, supera ampliamente en capacidad explicativa al modelo Log-Log ($R^2 =$ `r round(summary(mod_B_loglog)$r.squared, 4)`).
+
+```{r tendencias-loglin}
+b_tibc <- unname(coef(mod_tend_tibc)["t"])
+b_trm  <- unname(coef(mod_tend_trm)["t"])
+
+tend_tbl <- tibble(
+  Serie = c("ln(TIBC) ~ t", "ln(TRM) ~ t"),
+  `Beta_t` = c(b_tibc, b_trm),
+  `p-valor` = c(
+    summary(mod_tend_tibc)$coefficients["t", 4],
+    summary(mod_tend_trm)$coefficients["t", 4]
+  ),
+  `Tasa instantánea (%/mes)` = 100 * c(b_tibc, b_trm),
+  `Tasa compuesta (%/mes)`   = 100 * (exp(c(b_tibc, b_trm)) - 1),
+  `Anualizada (%/año)`       = 100 * (exp(12 * c(b_tibc, b_trm)) - 1),
+  R2 = c(summary(mod_tend_tibc)$r.squared, summary(mod_tend_trm)$r.squared)
+)
+
+render_kable(
+  tend_tbl,
+  digits = 4,
+  caption = paste(
+    "Modelos auxiliares Log-Lin de tendencia temporal",
+    "(2018-01 a 2025-04)."
+  ),
+  resize = TRUE
+)
+```
+
+Entre 2018 y abril de 2025, la `TRM` mostró una tendencia de depreciación sostenida equivalente al **`r round(100 * (exp(b_trm) - 1), 3)`% mensual compuesto** (`r round(100 * (exp(12 * b_trm) - 1), 2)`% anual, $R^2 =$ `r round(summary(mod_tend_trm)$r.squared, 4)`), mientras que la `TIBC` presentó una deriva alcista promedio mucho más moderada y cíclica del **`r round(100 * (exp(b_tibc) - 1), 3)`% mensual** (`r round(100 * (exp(12 * b_tibc) - 1), 2)`% anual, $R^2 =$ `r round(summary(mod_tend_tibc)$r.squared, 4)`).
+
+### Tabla ANOVA (Lin-Log B) y procedimiento `step()`
+
+```{r anova-step}
+anova_B <- as.data.frame(anova(mod_B))
+anova_B$Fuente <- rownames(anova_B)
+anova_B <- anova_B %>% select(Fuente, Df, `Sum Sq`, `Mean Sq`, `F value`, `Pr(>F)`)
+rownames(anova_B) <- NULL
+
+render_kable(
+  anova_B,
+  digits = 4,
+  caption = "Tabla ANOVA secuencial del modelo Lin-Log B (niveles).",
+  resize = FALSE
+)
+
+step_A <- step(mod_A, direction = "both", trace = 0)
+step_B <- step(mod_B, direction = "both", trace = 0)
+```
+
+- La tabla ANOVA confirma la alta significancia conjunta del modelo Lin-Log B ($F =$ `r round(summary(mod_B)$fstatistic[1], 2)`, $p < 2.2 \times 10^{-16}$), concentrando `tasa_interbancaria_lag2` e `ipc_anual` la mayor proporción de la suma de cuadrados explicada.
+- Al aplicar selección bidireccional basada en AIC (`step(..., direction = "both", trace = 0)`):
+  - En Especificación B se retienen las **4 variables** (`r deparse(formula(step_B))`, $\text{AIC} =$ `r round(AIC(step_B), 2)`).
+  - En Especificación A `step()` retiene mecánicamente las 5 variables ($\text{AIC} =$ `r round(AIC(step_A), 2)`), lo cual ilustra por qué **un criterio automático de AIC no sustituye el diagnóstico económico de multicolinealidad** que se documenta a continuación.
+
+---
+
+# 6. Validación de los supuestos del modelo econométrico
+
+## 6.1 Multicolinealidad (`car::vif`): Especificación A vs. Especificación B
+
+```{r tabla-vif}
+vif_A <- vif(mod_A)
+vif_B <- vif(mod_B)
+
+vars_vif <- c(
+  "tasa_interbancaria_lag2", "ln_trm", "ipc_anual",
+  "tasa_90d_lag1", "desempleo"
+)
+
+vif_tbl <- tibble(
+  Variable = vars_vif,
+  `VIF Esp. A (colineal)` = round(vif_A[vars_vif], 3),
+  `VIF Esp. B (elegida)`  = round(
+    c(vif_B["tasa_interbancaria_lag2"], vif_B["ln_trm"],
+      vif_B["ipc_anual"], NA, vif_B["desempleo"]),
+    3
+  )
+)
+
+render_kable(
+  vif_tbl,
+  caption = paste(
+    "Factores de Inflación de Varianza (VIF):",
+    "contraste entre Especificación A y Especificación B."
+  ),
+  resize = FALSE
+)
+```
+
+En la **Especificación A**, la inclusión conjunta de `tasa_interbancaria_lag2` y `tasa_90d_lag1` ($r = 0.9646$) produce VIF extremos de **`r round(vif_A["tasa_interbancaria_lag2"], 2)`** y **`r round(vif_A["tasa_90d_lag1"], 2)`** (muy por encima del umbral crítico de 10). Su consecuencia práctica es clásica: el coeficiente de `tasa_interbancaria_lag2` **invierte su signo** a `r round(coef(mod_A)["tasa_interbancaria_lag2"], 4)` y pierde significancia estadística ($p_{\text{HAC}} =$ `r fmt_p(coeftest(mod_A, vcov. = vc_A_hac)["tasa_interbancaria_lag2", 4])`). Al retirar la variable redundante `tasa_90d_lag1` en la **Especificación B**, todos los VIF caen a niveles saludables (**máximo `r round(max(vif_B), 3)` < 5**) y el traspaso recupera su signo positivo esperado y significancia robusta.
+
+## 6.2 Normalidad de los residuos (niveles y primeras diferencias)
+
+```{r graficos-normalidad, fig.height=5.0, fig.cap="Diagnóstico gráfico de normalidad (histograma y Q-Q Norm) para Lin-Log B (niveles) y D-Lag1 (primeras diferencias)."}
+par(
+  mfrow = c(2, 2), mar = c(4, 4, 2.5, 1),
+  cex.main = 0.95, cex.lab = 0.9, cex.axis = 0.85
+)
+
+hist(
+  residuals(mod_B), breaks = 14, col = "#aed6f1", border = "white",
+  main = "Histograma: Lin-Log B (niveles)", xlab = "Residuos (p.p.)"
+)
+qqnorm(
+  residuals(mod_B), main = "Q-Q Norm: Lin-Log B (niveles)",
+  pch = 19, col = "#1b4f72"
+)
+qqline(residuals(mod_B), col = "#c0392b", lwd = 2)
+
+hist(
+  residuals(mod_D_lag1), breaks = 14, col = "#a9dfbf", border = "white",
+  main = "Histograma: D-Lag1 (diferencias)", xlab = "Residuos (p.p.)"
+)
+qqnorm(
+  residuals(mod_D_lag1), main = "Q-Q Norm: D-Lag1 (diferencias)",
+  pch = 19, col = "#1e8449"
+)
+qqline(residuals(mod_D_lag1), col = "#c0392b", lwd = 2)
+
+par(mfrow = c(1, 1))
+```
+
+- **En niveles (Lin-Log B):** No se rechaza la normalidad de los residuos ni con Shapiro-Wilk ($W =$ `r round(sh_B$statistic, 4)`, $p =$ `r fmt_p(sh_B$p.value)`) ni con Jarque-Bera ($\chi^2 =$ `r round(jb_B$statistic, 4)`, $p =$ `r fmt_p(jb_B$p.value)`).
+- **En primeras diferencias (`D-Lag1`):** Se detecta una desviación moderada en las colas extremas ($W =$ `r round(sh_D1$statistic, 4)`, $p =$ `r fmt_p(sh_D1$p.value)`; Jarque-Bera $\chi^2 =$ `r round(jb_D1$statistic, 4)`, $p =$ `r fmt_p(jb_D1$p.value)`), habitual en series financieras mensuales con episodios de ajuste brusco en 2022–2023. No obstante, con un tamaño de muestra de **$n = 87$ observaciones** ($> 30$), el **Teorema del Límite Central (TLC)** garantiza la validez asintótica de las pruebas $t$ y de los intervalos de confianza basados en errores robustos.
+
+## 6.3 Homocedasticidad, autocorrelación e insuficiencia de HC3 frente a HAC
+
+```{r grafico-residuos-ajustados, fig.height=4.4, fig.cap="Residuos frente a valores ajustados para Lin-Log B (niveles) y D-Lag1 (primeras diferencias)."}
+res_plot_df <- bind_rows(
+  tibble(
+    Modelo = "Lin-Log B (niveles, n = 88)",
+    Ajustado = fitted(mod_B),
+    Residuo = residuals(mod_B)
+  ),
+  tibble(
+    Modelo = "D-Lag1 (diferencias, n = 87)",
+    Ajustado = fitted(mod_D_lag1),
+    Residuo = residuals(mod_D_lag1)
+  )
+)
+
+ggplot(res_plot_df, aes(x = Ajustado, y = Residuo)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "#c0392b") +
+  geom_point(alpha = 0.7, color = "#2c3e50") +
+  geom_smooth(method = "loess", se = FALSE, color = "#2980b9", linewidth = 0.8) +
+  facet_wrap(~Modelo, scales = "free") +
+  labs(
+    title = "Diagnóstico de homocedasticidad: Residuos vs. Valores Ajustados",
+    x = "Valor ajustado", y = "Residuo"
+  )
+```
+
+```{r tabla-supuestos-niveles-dif}
+# Pruebas de normalidad, homocedasticidad y autocorrelación
+sup_tbl <- tibble(
+  Prueba = c(
+    "Shapiro-Wilk (normalidad)",
+    "Jarque-Bera (normalidad)",
+    "Breusch-Pagan (homocedasticidad)",
+    "Durbin-Watson (autocorrelación AR(1))",
+    "Breusch-Godfrey orden 2 (autocorrelación)"
+  ),
+  `Lin-Log B (niveles)` = c(
+    sprintf("W = %.4f (p = %s)", sh_B$statistic, fmt_p(sh_B$p.value)),
+    sprintf("X2 = %.4f (p = %s)", jb_B$statistic, fmt_p(jb_B$p.value)),
+    sprintf("BP = %.4f (p = %s)", bp_B$statistic, fmt_p(bp_B$p.value)),
+    sprintf("DW = %.4f (p = %s)", dw_B$statistic, fmt_p(dw_B$p.value)),
+    sprintf("LM = %.4f (p = %s)", bg_B$statistic, fmt_p(bg_B$p.value))
+  ),
+  `D-Lag1 (diferencias)` = c(
+    sprintf("W = %.4f (p = %s)", sh_D1$statistic, fmt_p(sh_D1$p.value)),
+    sprintf("X2 = %.4f (p = %s)", jb_D1$statistic, fmt_p(jb_D1$p.value)),
+    sprintf("BP = %.4f (p = %s)", bp_D1$statistic, fmt_p(bp_D1$p.value)),
+    sprintf("DW = %.4f (p = %s)", dw_D1$statistic, fmt_p(dw_D1$p.value)),
+    sprintf("LM = %.4f (p = %s)", bg_D1$statistic, fmt_p(bg_D1$p.value))
+  ),
+  `D-Lag1 Origen (0 + ...)` = c(
+    sprintf("W = %.4f (p = %s)", sh_D10$statistic, fmt_p(sh_D10$p.value)),
+    sprintf("X2 = %.4f (p = %s)", jb_D10$statistic, fmt_p(jb_D10$p.value)),
+    sprintf("BP = %.4f (p = %s)", bp_D10$statistic, fmt_p(bp_D10$p.value)),
+    sprintf("DW = %.4f (p = %s)", dw_D10$statistic, fmt_p(dw_D10$p.value)),
+    sprintf("LM = %.4f (p = %s)", bg_D10$statistic, fmt_p(bg_D10$p.value))
+  )
+)
+
+render_kable(
+  sup_tbl,
+  caption = paste(
+    "Resumen comparativo de pruebas formales de supuestos",
+    "(niveles vs. primeras diferencias)."
+  ),
+  resize = TRUE
+)
+```
+
+En el modelo **Lin-Log B (niveles)** se rechazan tanto la homocedasticidad (`BP =` `r round(bp_B$statistic, 2)`, $p =$ `r fmt_p(bp_B$p.value)`) como la independencia serial de los residuos (`DW =` `r round(dw_B$statistic, 4)`, `BG(2) =` `r round(bg_B$statistic, 2)`, $p =$ `r fmt_p(bg_B$p.value)`).
+
+```{r comparacion-se-mco-hc3-hac}
+se_comp <- tibble(
+  Coeficiente = names(coef(mod_B)),
+  Estimacion  = round(coef(mod_B), 4),
+  SE_MCO      = round(summary(mod_B)$coefficients[, 2], 4),
+  SE_HC3      = round(sqrt(diag(vc_B_hc3)), 4),
+  SE_HAC_lag2 = round(sqrt(diag(vc_B_hac)), 4),
+  SE_HAC_auto = round(sqrt(diag(vc_B_hac_auto)), 4)
+)
+render_kable(
+  se_comp,
+  caption = paste(
+    "Comparación de errores estándar en Lin-Log B:",
+    "MCO clásico vs. HC3 vs. HAC (Newey-West)."
+  ),
+  resize = TRUE
+)
+```
+
+Como muestra la tabla, los errores robustos **HC3 (`vcovHC`) solo corrigen heterocedasticidad** y subestiman drásticamente la incertidumbre real cuando existe autocorrelación serial positiva (por ejemplo, en `tasa_interbancaria_lag2`, el error estándar pasa de `r se_comp$SE_MCO[2]` en MCO y `r se_comp$SE_HC3[2]` en HC3 a **`r se_comp$SE_HAC_lag2[2]`** con Newey-West `lag = 2` y `r se_comp$SE_HAC_auto[2]` con lag automático). Por ello, toda la inferencia del estudio se realiza con **errores robustos HAC de Newey-West** (`NeweyWest(..., lag = 2, prewhite = FALSE)`).
+
+## 6.4 Estacionariedad y cointegración (`adf.test`): justificación de primeras diferencias
+
+```{r tabla-adf}
+series_adf <- list(
+  "tibc (niveles)"               = df$tibc,
+  "tasa_interbancaria (niveles)" = df$tasa_interbancaria,
+  "ln_trm (niveles)"             = df$ln_trm,
+  "ipc_anual (niveles)"          = df$ipc_anual,
+  "tasa_90d (niveles)"           = df$tasa_90d,
+  "desempleo (niveles)"          = df$desempleo,
+  "Residuos Lin-Log B (Engle-Granger)" = residuals(mod_B),
+  "d_tibc (1a diferencia)"       = df_diff$d_tibc,
+  "d_tasa_interbancaria (1a dif.)" = diff(df$tasa_interbancaria)
+)
+
+adf_tbl <- bind_rows(lapply(names(series_adf), function(nm) {
+  tst <- suppressWarnings(adf.test(series_adf[[nm]]))
+  tibble(
+    Serie = nm,
+    `Estadístico DF` = round(unname(tst$statistic), 4),
+    Rezagos = unname(tst$parameter),
+    `p-valor` = round(tst$p.value, 4),
+    `Diagnóstico (5%)` = ifelse(
+      tst$p.value < 0.05,
+      "Estacionaria I(0)",
+      "No estacionaria (raíz unitaria)"
+    )
+  )
+}))
+
+render_kable(
+  adf_tbl,
+  caption = paste(
+    "Pruebas de raíz unitaria Augmented Dickey-Fuller (ADF)",
+    "en niveles, residuos y diferencias."
+  ),
+  resize = TRUE
+)
+```
+
+Ninguna de las seis series en niveles rechaza la hipótesis nula de raíz unitaria al 5% ($p \ge 0.1485$), y el contraste de Engle-Granger sobre los residuos de `mod_B` tampoco rechaza raíz unitaria (`DF =` `r round(unname(adf_resid_B$statistic), 4)`, $p =$ `r round(adf_resid_B$p.value, 4)`). Esto implica **ausencia de evidencia formal de cointegración** y advierte que las relaciones estimadas en niveles pueden contener componentes espurios de tendencia común. En consecuencia, la especificación econométrica válida para inferencia causal de corto plazo es el modelo en **primeras diferencias** ($n = 87$).
+
+## 6.5 Validación de supuestos en primeras diferencias (`D-Lag1` y `D-Lag1 Origen`)
+
+Al pasar a primeras diferencias (`D-Lag1`):
+
+1. **Multicolinealidad eliminada:** Todos los VIF son cercanos a 1 (`d_tasa_interbancaria_lag1` = `r round(vif_D1["d_tasa_interbancaria_lag1"], 3)`, `d_ln_trm` = `r round(vif_D1["d_ln_trm"], 3)`, `d_ipc_anual` = `r round(vif_D1["d_ipc_anual"], 3)`, `d_desempleo` = `r round(vif_D1["d_desempleo"], 3)`).
+2. **Homocedasticidad restaurada:** Breusch-Pagan no rechaza varianza constante ni en `D-Lag1` (`BP =` `r round(bp_D1$statistic, 4)`, $p =$ `r fmt_p(bp_D1$p.value)`) ni en `D-Lag1 Origen` (`BP =` `r round(bp_D10$statistic, 4)`, $p =$ `r fmt_p(bp_D10$p.value)`).
+3. **Justificación de la regresión a través del origen (`0 + ...`):** En `D-Lag1`, el intercepto estimado es `r round(ct_D1_hac["(Intercept)", 1], 4)` p.p./mes y **no es estadísticamente significativo** bajo errores HAC ($t =$ `r round(ct_D1_hac["(Intercept)", 3], 3)`, $p =$ `r fmt_p(ct_D1_hac["(Intercept)", 4])`; en MCO $p =$ `r fmt_p(summary(mod_D_lag1)$coefficients["(Intercept)", 4])`). Económicamente, esto confirma que en ausencia de cambios en las tasas de mercado, la inflación o los controles, la TIBC no tiene una deriva mensual autónoma, y estadísticamente la versión sin intercepto (`D-Lag1 Origen`) mejora el criterio BIC (`r round(BIC(mod_D_lag1_0), 2)` frente a `r round(BIC(mod_D_lag1), 2)`).
+4. **Autocorrelación remanente tratada con HAC:** Aunque el Durbin-Watson mejora notablemente respecto a niveles (`DW` sube de `0.30` a `r round(dw_D1$statistic, 4)`), persiste autocorrelación residual (`BG(2) p =` `r fmt_p(bg_D1$p.value)`), propia del promedio móvil regulatorio con el que la SFC certifica la TIBC; por ello se mantienen **errores estándar HAC (Newey-West `lag = 2`)** en todas las pruebas finales.
+
+---
+
+# 7. Análisis e interpretación de los resultados
+
+## 7.1 Tabla consolidada de estimaciones (`stargazer` con errores estándar HAC)
+
+```{r tabla-stargazer, results='asis'}
+se_lista <- list(
+  sqrt(diag(vc_A_hac)),
+  sqrt(diag(vc_B_hac)),
+  sqrt(diag(vc_Blog_hac)),
+  sqrt(diag(vc_D2_hac)),
+  sqrt(diag(vc_D1_hac)),
+  sqrt(diag(vc_D1_0_hac))
+)
+
+render_stargazer(
+  mod_A, mod_B, mod_B_loglog, mod_D_lag2, mod_D_lag1, mod_D_lag1_0,
+  title = paste(
+    "Estimaciones econométricas consolidadas",
+    "(errores estándar robustos HAC Newey-West, lag = 2)"
+  ),
+  se = se_lista,
+  column.labels = c(
+    "Lin-Log A", "Lin-Log B", "Log-Log B",
+    "Dif. Lag2", "Dif. Lag1", "Dif. Lag1 (0+)"
+  ),
+  dep.var.labels = c("TIBC", "ln(TIBC)", "d(TIBC)"),
+  notes = paste(
+    "Errores estándar HAC (Newey-West, lag = 2, prewhite = FALSE)",
+    "entre paréntesis."
+  )
+)
+```
+
+## 7.2 Pruebas de hipótesis formales e intervalos de confianza al 95% (HAC)
+
+Trabajamos a un nivel de significancia $\alpha = 0.05$. Conforme al marco clásico de pruebas de hipótesis (Anderson et al., 2001), en el contexto de política monetaria y gestión de tesorería:
+
+- **Error Tipo I ($\alpha$):** rechazar $H_0$ siendo verdadera (por ejemplo, concluir erróneamente que la tasa interbancaria se traspasa a la TIBC cuando en realidad no existe traspaso).
+- **Error Tipo II ($\beta$):** no rechazar $H_0$ siendo falsa (por ejemplo, asumir que el traspaso es completo $1:1$ cuando en realidad es incompleto y menor a la unidad).
+
+```{r tabla-hipotesis-hac}
+hip_tbl <- tibble(
+  Modelo = c(
+    "Lin-Log B (niveles, lag 2)",
+    "Dif. Lag1 (con intercepto)",
+    "Dif. Lag1 Origen (0 + ...)"
+  ),
+  `Beta_1` = c(h_B$b1, h_D1$b1, h_D1_0$b1),
+  `SE (HAC)` = c(h_B$se1, h_D1$se1, h_D1_0$se1),
+  `IC 95% (HAC)` = c(
+    sprintf("[%.4f, %.4f]", h_B$ic_inf, h_B$ic_sup),
+    sprintf("[%.4f, %.4f]", h_D1$ic_inf, h_D1$ic_sup),
+    sprintf("[%.4f, %.4f]", h_D1_0$ic_inf, h_D1_0$ic_sup)
+  ),
+  `t (H0: b1 <= 0)` = c(h_B$t0, h_D1$t0, h_D1_0$t0),
+  `p unilat.` = c(fmt_p(h_B$p0), fmt_p(h_D1$p0), fmt_p(h_D1_0$p0)),
+  `t (H0: b1 = 1)` = c(h_B$t1, h_D1$t1, h_D1_0$t1),
+  `p bilat.` = c(fmt_p(h_B$p1), fmt_p(h_D1$p1), fmt_p(h_D1_0$p1))
+)
+
+render_kable(
+  hip_tbl,
+  digits = 4,
+  caption = paste(
+    "Pruebas de hipótesis formales sobre el traspaso monetario",
+    "(inferencia HAC, alpha = 0.05)."
+  ),
+  resize = TRUE
+)
+```
+
+En los tres modelos libres de colinealidad severa se obtienen dos conclusiones estadísticas robustas e inequívocas:
+
+1. **Se rechaza $H_0: \beta_1 \le 0$ ($p < 0.001$ en todos los casos):** Existe evidencia contundente de un **traspaso positivo** de la tasa interbancaria sobre la TIBC de consumo y ordinario. En el modelo principal en diferencias (`D-Lag1`), $\hat{\delta}_1 =$ **`r round(h_D1$b1, 4)`** (`SE HAC =` `r round(h_D1$se1, 4)`, $t =$ `r round(h_D1$t0, 2)`, $p =$ `r fmt_p(h_D1$p0)`), y en su versión a través del origen (`D-Lag1 Origen`), $\hat{\delta}_1 =$ **`r round(h_D1_0$b1, 4)`** (`SE HAC =` `r round(h_D1_0$se1, 4)`, $t =$ `r round(h_D1_0$t0, 2)`, $p =$ `r fmt_p(h_D1_0$p0)`).
+2. **Se rechaza $H_0: \beta_1 = 1$ ($p < 0.0001$ en todos los casos):** El límite superior del intervalo de confianza al 95% HAC (`r round(h_D1$ic_sup, 4)` en `D-Lag1` y `r round(h_D1_0$ic_sup, 4)` en `D-Lag1 Origen`) se ubica claramente por debajo de `1.0`, confirmando que **el traspaso de corto plazo es estadísticamente incompleto**.
+
+## 7.3 Visualización de ajuste y coeficientes con intervalos de confianza (HAC)
+
+```{r grafico-observados-ajustados, fig.height=4.8, fig.cap="Valores observados frente a ajustados: modelo en niveles (Lin-Log B) y modelo definitivo en primeras diferencias (D-Lag1)."}
+fit_df <- bind_rows(
+  tibble(
+    Panel = "Niveles: TIBC observada vs. ajustada (Lin-Log B)",
+    fecha = df$fecha,
+    Observado = df$tibc,
+    Ajustado  = fitted(mod_B)
+  ),
+  tibble(
+    Panel = "Primeras diferencias: d(TIBC) observada vs. ajustada (D-Lag1)",
+    fecha = df_diff$fecha,
+    Observado = df_diff$d_tibc,
+    Ajustado  = fitted(mod_D_lag1)
+  )
+) %>%
+  pivot_longer(c(Observado, Ajustado), names_to = "Serie", values_to = "Valor")
+
+ggplot(fit_df, aes(x = fecha, y = Valor, color = Serie, linetype = Serie)) +
+  geom_line(linewidth = 0.9) +
+  scale_color_manual(values = c("Observado" = "#1b4f72", "Ajustado" = "#c0392b")) +
+  scale_linetype_manual(values = c("Observado" = "solid", "Ajustado" = "dashed")) +
+  facet_wrap(~Panel, scales = "free_y", ncol = 1) +
+  labs(
+    title = "Capacidad de ajuste en niveles y en variaciones mensuales",
+    x = "Fecha", y = "Puntos porcentuales (% / p.p.)",
+    color = "", linetype = ""
+  ) +
+  theme(legend.position = "bottom")
+```
+
+```{r grafico-coeficientes-ic, fig.height=4.4, fig.cap="Coeficientes estimados e intervalos de confianza al 95% (HAC Newey-West) del modelo en primeras diferencias (D-Lag1)."}
+ci_d1 <- coefci(mod_D_lag1, vcov. = vc_D1_hac)
+coef_plot_df <- tibble(
+  Variable = rownames(ci_d1),
+  Est = coef(mod_D_lag1),
+  Inf95 = ci_d1[, 1],
+  Sup95 = ci_d1[, 2]
+) %>%
+  filter(Variable != "(Intercept)") %>%
+  mutate(Variable = dplyr::case_when(
+    Variable == "d_tasa_interbancaria_lag1" ~ "d(Tasa Interbancaria, lag 1)",
+    Variable == "d_ln_trm"                  ~ "d(ln TRM)",
+    Variable == "d_ipc_anual"               ~ "d(IPC Anual)",
+    Variable == "d_desempleo"               ~ "d(Desempleo)",
+    TRUE                                    ~ Variable
+  ))
+
+ggplot(coef_plot_df, aes(x = reorder(Variable, Est), y = Est)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "#7f8c8d") +
+  geom_errorbar(
+    aes(ymin = Inf95, ymax = Sup95),
+    width = 0.2, linewidth = 0.9, color = "#1b4f72"
+  ) +
+  geom_point(size = 3, color = "#c0392b") +
+  coord_flip() +
+  labs(
+    title = "Efectos marginales e IC al 95% (HAC) - Modelo D-Lag1",
+    subtitle = "Solo la tasa interbancaria (lag 1) y el IPC anual excluyen el cero",
+    x = "",
+    y = "Cambio estimado en d(TIBC) [p.p.]"
+  ) +
+  theme(
+    plot.title = element_text(size = 11, face = "bold"),
+    plot.subtitle = element_text(size = 9.5)
+  )
+```
+
+## 7.4 Interpretación económica y gerencial integrada
+
+1. **Traspaso monetario incompleto con rezago operativo de 1 mes:** En primeras diferencias, un aumento de **+1.00 p.p.** en la tasa interbancaria del mes anterior ($t-1$) se traduce en un incremento promedio de **`r round(h_D1$b1, 2)` p.p.** en la TIBC del mes siguiente (`r round(h_D1_0$b1, 2)` p.p. en el modelo a través del origen), con alta significancia estadística ($p < 10^{-8}$). Por el contrario, al rezagar 2 meses (`D-Lag2`), el coeficiente cae a `r round(coef(mod_D_lag2)["d_tasa_interbancaria_lag2"], 4)` ($p_{\text{HAC}} =$ `r fmt_p(coeftest(mod_D_lag2, vcov. = vc_D2_hac)["d_tasa_interbancaria_lag2", 4])`) y el $R^2$ desciende de **`r round(summary(mod_D_lag1)$r.squared, 4)`** a `r round(summary(mod_D_lag2)$r.squared, 4)`. Esto obedece al calendario institucional de la SFC: la resolución de TIBC que rige el mes $t$ se expide el último día hábil del mes $t-1$ con base en las tasas activas efectivamente desembolsadas durante las semanas inmediatamente previas, por lo que el choque monetario impacta la certificación con **un rezago dominante de 1 mes**.
+2. **Canal de inflación (efecto Fisher de corto plazo):** La variación mensual de la inflación anual (`d_ipc_anual`) es el segundo determinante robusto del modelo en diferencias: cada **+1.00 p.p.** adicional en el IPC anual eleva la TIBC en **`r round(ct_D1_hac["d_ipc_anual", 1], 2)` p.p.** en `D-Lag1` ($p_{\text{HAC}} =$ `r fmt_p(ct_D1_hac["d_ipc_anual", 4])`) y **`r round(ct_D10_hac["d_ipc_anual", 1], 2)` p.p.** en `D-Lag1 Origen` ($p_{\text{HAC}} =$ `r fmt_p(ct_D10_hac["d_ipc_anual", 4])`). Esto valida que los bancos ajustan activamente sus tasas de colocación ante sorpresas inflacionarias para proteger su margen real.
+3. **Tipo de cambio (`ln_trm`) — contraste crítico entre niveles y diferencias:** En el modelo Lin-Log en niveles (`mod_B`), el coeficiente de `ln_trm` aparece negativo y significativo ($\hat{\beta}_2 =$ `r round(coef(mod_B)["ln_trm"], 2)`, lo que implicaría que un alza de 1% en la TRM reduciría la TIBC en `r round(coef(mod_B)["ln_trm"]/100, 4)` p.p.). Sin embargo, este signo negativo es un **artefacto de no estacionariedad** (tendencia de depreciación tendencial de la TRM en 2018–2021 cuando la TIBC bajaba por el estímulo pandémico). Al diferenciar las series (`D-Lag1`), el coeficiente cambia a signo positivo (`r round(ct_D1_hac["d_ln_trm", 1], 2)`, es decir, apenas `+0.01` p.p. por cada +1% de depreciación mensual) y **pierde toda significancia estadística** ($p_{\text{HAC}} =$ `r fmt_p(ct_D1_hac["d_ln_trm", 4])`), indicando que la tasa de consumo en pesos no responde de forma directa e inmediata a la volatilidad cambiaria mensual una vez se controlan tasas e inflación.
+4. **Desempleo:** En el corto plazo (`D-Lag1`), las variaciones mensuales del desempleo no presentan un efecto estadísticamente distinguible de cero ($\hat{\delta}_4 =$ `r round(ct_D1_hac["d_desempleo", 1], 4)`, $p_{\text{HAC}} =$ `r fmt_p(ct_D1_hac["d_desempleo", 4])`), consistente con que el deterioro laboral impacta la cartera vencida y las primas de riesgo con horizontes más largos que un mes.
+
+---
+
+# 8. Conclusiones
+
+1. **Respuesta directa a la pregunta de investigación:** Entre enero de 2018 y abril de 2025, la tasa interbancaria ejerce un traspaso **positivo, altamente significativo e incompleto** sobre la TIBC de consumo y ordinario en Colombia, operando primordialmente con un **rezago de 1 mes**. Bajo el modelo estacionario en primeras diferencias con errores HAC (`D-Lag1`), un aumento de 1 p.p. en la tasa interbancaria del mes previo incrementa la TIBC en **`r round(h_D1$b1, 2)` p.p.** (IC 95% HAC: [`r round(h_D1$ic_inf, 2)`, `r round(h_D1$ic_sup, 2)`]; **`r round(h_D1_0$b1, 2)` p.p.** en el modelo a través del origen), acompañado por un efecto inflacionario de **`r round(ct_D1_hac["d_ipc_anual", 1], 2)` p.p.** por cada 1 p.p. de aceleración en el IPC anual. En conjunto, estas variaciones explican cerca del **50%** de la variabilidad mensual de la TIBC ($R^2 =$ `r round(summary(mod_D_lag1)$r.squared, 4)`).
+2. **Aporte metodológico:** El rigor diagnóstico resultó indispensable para evitar tres errores frecuentes en econometría aplicada: (i) la colinealidad severa entre tasas del mercado monetario (`VIF = 39.61` en Especificación A) que invertía el signo de política monetaria; (ii) la subestimación de errores estándar en MCO y HC3 ante autocorrelación fuerte, corregida con HAC de Newey-West; y (iii) la regresión espuria en niveles sin cointegración (`ADF residuos p = 0.237`), que habría inducido a interpretar erróneamente un efecto negativo de la TRM sobre la TIBC.
+3. **Implicaciones para la gestión financiera corporativa (CFO y tesorería):** Dado que el traspaso monetario y la inflación impactan la TIBC certificada (y por ende la tasa de usura y el techo de financiamiento de consumo/tarjetas) con una ventana de anticipación de **30 días**, las direcciones financieras y tesorerías pueden utilizar los movimientos mensuales de la tasa interbancaria y del dato de inflación del DANE como **indicadores líderes de corto plazo** para programar coberturas de liquidez, renegociar líneas rotativas y calibrar presupuestos de costo financiero antes de la resolución mensual de la SFC.
+4. **Limitaciones y líneas futuras:** Persiste una autocorrelación residual moderada en primeras diferencias derivada de la metodología de promedio móvil de la SFC; la tasa interbancaria actúa como proxy de mercado de la tasa de intervención del Banco de la República; y el horizonte concluye en `2025-04` por la última actualización disponible del IPC anual de Colombia en FRED. Como extensiones futuras se recomienda estimar modelos dinámicos **ARDL** o de corrección de errores (**VEC**) con rezagos distribuidos y desagregar la transmisión por producto específico (tarjetas de crédito, libre inversión y libranza) una vez existan series históricas más extensas de desembolsos.
+
+---
+
+# 9. Referencias bibliográficas
+
+- Amaya, C. A. (2005). *Interest rate setting and the Colombian monetary transmission mechanism* (Borradores de Economía, núm. 352). Banco de la República de Colombia. https://www.banrep.gov.co/en/interest-rate-setting-and-colombian-monetary-transmission-mechanism
+- Anderson, D. R., Sweeney, D. J. y Williams, T. A. (2001). *Estadística para administración y economía* (8.ª ed.). International Thomson Editores.
+- Banco de la República de Colombia. (2024). *Mecanismos de transmisión de la política monetaria en Colombia*.
+- Betancourt, R., Vargas, H. y Rodríguez, N. (2006). *Interest rate pass-through in Colombia: A micro-banking perspective* (Borradores de Economía, núm. 407). Banco de la República de Colombia. https://www.banrep.gov.co/sites/default/files/publicaciones/archivos/borra407.pdf
+- Botella-Rocamora, P., Alacreu-García, M. y Martínez-Beneito, M. A. (2018). *Apuntes de estadística y econometría con R*. Universidad CEU Cardenal Herrera.
+- Cárdenas-Cárdenas, J. A., Cristiano-Botia, D. J., González-Molano, E. y Huertas-Campos, C. (2025). *Colombian monetary policy interest rate: Its expectations and the pass-through to interest rates of CDs and credit* (Borradores de Economía, núm. 1327). Banco de la República de Colombia. https://doi.org/10.32468/be.1327
+- Federal Reserve Bank of St. Louis y Organización para la Cooperación y el Desarrollo Económicos. (2025). *Immediate Rates: Less than 24 Hours: Call Money/Interbank Rate for Colombia* (`COLIRSTCI01STM`); *Consumer Price Index: Total All Items for Colombia, Growth Rate Same Period Previous Year* (`COLCPALTT01GYM`); *3-Month or 90-Day Rates and Yields: Interbank Rates for Colombia* (`COLIR3TIB01STM`); *Harmonized Unemployment Rate: Total: All Persons for Colombia* (`COLLRHUTTTTSTSAM`) [Conjunto de datos, API `fredgraph.csv`]. https://fred.stlouisfed.org/
+- Gil Pascual, J. A. (2020). *Bases metodológicas de la investigación educativa y análisis de datos con R*. UNED.
+- Gujarati, D. N. y Porter, D. C. (2010). *Econometría* (5.ª ed.). McGraw-Hill Interamericana.
+- Huertas, C. A., Jalil, M. A., Olarte, S. y Romero, J. V. (2005). *Algunas consideraciones sobre el canal del crédito y la transmisión de tasas de interés en Colombia* (Borradores de Economía, núm. 351). Banco de la República de Colombia. https://www.banrep.gov.co/es/algunas-consideraciones-sobre-el-canal-del-credito-y-transmision-tasas-interes-colombia
+- Superintendencia Financiera de Colombia. (2025). *Tasa de Interés Bancario Corriente (TIBC)* [Conjunto de datos `pare-7x5i`] y *Tasa de Cambio Representativa del Mercado (TRM)* [Conjunto de datos `32sa-8pi3`]. Portal de Datos Abiertos de Colombia. https://www.datos.gov.co/
+- Wooldridge, J. M. (2015). *Introducción a la econometría: un enfoque moderno* (5.ª ed.). Cengage Learning.

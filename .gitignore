@@ -1,0 +1,42 @@
+# Sesión R / IDE
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+
+# Entorno renv local (preparación Fase 2)
+renv/library/
+renv/local/
+renv/cellar/
+renv/lock/
+renv/python/
+renv/staging/
+
+# Secretos y variables de entorno
+.Renviron
+.env
+
+# Residuos Knitr / R Markdown / LaTeX
+*_cache/
+*_files/
+*.aux
+*.log
+*.out
+*.toc
+*.nav
+*.snm
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.tex
+
+# Datos crudos y salidas compiladas en raíz
+data/raw/*.csv
+data/raw/*.xlsx
+*.rds
+/informe_final.html
+/informe_final.pdf
+
+# Documentos internos de orquestación LLM
+CONTEXTO_LLM.md
+HANDOFF_LLM.md
